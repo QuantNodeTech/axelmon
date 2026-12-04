@@ -275,6 +275,13 @@ axelmon_signings{result="not_signed"} > 0
 time() - axelmon_last_check_timestamp_seconds > 1800
 ```
 
+Axelarscan is an index of the chain and can miss vote transactions. Before a verifier poll
+counts as `not_voted`, axelmon asks the voting verifier contract of the poll (`poll` query through
+`general.api`). When the vote is on chain, the poll counts as `agreed` if all votes of the poll went
+to one option, and as `undecided` otherwise, because the contract does not say how one account
+voted. Each such poll is logged. When the contract cannot be read, the poll stays `not_voted`.
+Validator polls (`evm`) have no such contract and are not rechecked.
+
 `axelmon_signings` (service `vm_signing`) counts the multisig signing sessions of a verifier as
 `signed` or `not_signed`. `axelmon_last_check_timestamp_seconds` is the time of the last check that
 read all its chains; the other metrics keep their last value when axelarscan cannot be read.

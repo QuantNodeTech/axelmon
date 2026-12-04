@@ -93,6 +93,39 @@ func countVotes(records []api.Record, voter string, participantIDs ...string) ma
 	return counts
 }
 
+// pollLookup reads one poll from its voting verifier contract.
+type pollLookup func(contract string, pollID string) (api.ContractPoll, error)
+
+// confirmNotVoted checks on chain every verifier poll that axelarscan shows
+// without a vote of the account. axelarscan is an index and can miss vote
+// transactions; the contract is the authority. A poll whose vote is on chain
+// moves from not_voted to agreed when the poll was unanimous, and to
+// undecided otherwise, because the contract does not say how one account
+// voted. When the contract cannot be read, the poll stays not_voted.
+func confirmNotVoted(records []api.Record, counts map[api.VoteResult]int, lookup pollLookup, voter string, participantIDs ...string) {
+	for _, r := range records {
+		result, counted := api.ClassifyVote(r, voter, participantIDs...)
+		if !counted || result != api.VoteNotVoted || r.PollID == "" || r.ContractAddress == "" {
+			continue
+		}
+		poll, err := lookup(r.ContractAddress, r.PollID)
+		if err != nil {
+			log.Warn(fmt.Sprintf("poll %s: axelarscan shows no vote of %s and the contract %s could not be read: %s", r.PollID, voter, r.ContractAddress, err))
+			continue
+		}
+		if voted, _ := poll.HasVoted(voter); !voted {
+			continue
+		}
+		corrected := api.VoteUndecided
+		if poll.Unanimous() {
+			corrected = api.VoteAgreed
+		}
+		counts[api.VoteNotVoted]--
+		counts[corrected]++
+		log.Warn(fmt.Sprintf("poll %s: axelarscan shows no vote of %s, but the vote is on chain (contract %s); counted as %s", r.PollID, voter, r.ContractAddress, corrected))
+	}
+}
+
 func (c *Config) checkPollingVotes(ctx context.Context, pollingType api.PollingType, chains []exported.ChainName, participantID string) error {
 	result := make(map[string]server.VotesInfo)
 	voter := c.Wallet.Proxy.PrintAcc()
@@ -132,6 +165,9 @@ func (c *Config) checkPollingVotes(ctx context.Context, pollingType api.PollingT
 
 		// The monitored account: compare each vote with the outcome of its poll.
 		counts := countVotes(records, voter, participantID)
+		if pollingType == api.VM_POLLING_TYPE && counts[api.VoteNotVoted] > 0 {
+			confirmNotVoted(records, counts, api.C.GetContractPoll, voter, participantID)
+		}
 		total := 0
 		for _, r := range api.VoteResults {
 			metrics.SetPollVotes(c.General.Network, kind, chain.String(), voter, string(r), counts[r])

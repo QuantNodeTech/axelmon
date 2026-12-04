@@ -15,7 +15,12 @@ import (
 // own field, with the account address as the key. An account that did nothing
 // has no field at all, so absence is only visible through Participants.
 type Record struct {
-	ID           string
+	ID string
+	// PollID and ContractAddress name a verifier poll on chain: the poll id
+	// and the voting verifier contract that holds it. Empty for other records.
+	PollID          string
+	ContractAddress string
+
 	Created      time.Time
 	Success      bool
 	Failed       bool
@@ -84,6 +89,10 @@ func ParseRecords(body []byte, valueKey ValueKey) ([]Record, error) {
 			Created: time.UnixMilli(int64(created.Ms)),
 			Entries: make(map[string]Entry),
 		}
+		if id, ok := raw["poll_id"]; ok {
+			r.PollID = rawString(id)
+		}
+		_ = json.Unmarshal(raw["contract_address"], &r.ContractAddress)
 		_ = json.Unmarshal(raw["success"], &r.Success)
 		_ = json.Unmarshal(raw["failed"], &r.Failed)
 		_ = json.Unmarshal(raw["expired"], &r.Expired)
