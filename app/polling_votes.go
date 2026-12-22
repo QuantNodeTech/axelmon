@@ -126,6 +126,44 @@ func confirmNotVoted(records []api.Record, counts map[api.VoteResult]int, lookup
 	}
 }
 
+// correctMinority moves a minority vote to corrected when a later poll of the
+// check window asked about the same event and the account voted with the
+// majority there. A chain event is polled again when the first poll did not
+// confirm it, for example because some RPC nodes did not serve the block yet,
+// or because our own RPC failed and the vote was empty. Once the repeat poll
+// is decided with our vote in the majority, the first vote needs no action.
+// A minority vote without such a repeat stays minority.
+func correctMinority(records []api.Record, counts map[api.VoteResult]int, voter string, participantIDs ...string) {
+	agreedAt := make(map[string]api.Record)
+	for _, r := range records {
+		if r.EventKey == "" {
+			continue
+		}
+		if result, counted := api.ClassifyVote(r, voter, participantIDs...); !counted || result != api.VoteAgreed {
+			continue
+		}
+		if last, ok := agreedAt[r.EventKey]; !ok || r.Created.After(last.Created) {
+			agreedAt[r.EventKey] = r
+		}
+	}
+	for _, r := range records {
+		if r.EventKey == "" {
+			continue
+		}
+		if result, counted := api.ClassifyVote(r, voter, participantIDs...); !counted || result != api.VoteMinority {
+			continue
+		}
+		later, ok := agreedAt[r.EventKey]
+		if !ok || !later.Created.After(r.Created) {
+			continue
+		}
+		counts[api.VoteMinority]--
+		counts[api.VoteCorrected]++
+		log.Warn(fmt.Sprintf("poll %s: %s voted against the majority; the later poll %s on the same event (%s) was decided with its vote; counted as %s",
+			r.DisplayID(), voter, later.DisplayID(), r.EventKey, api.VoteCorrected))
+	}
+}
+
 func (c *Config) checkPollingVotes(ctx context.Context, pollingType api.PollingType, chains []exported.ChainName, participantID string) error {
 	result := make(map[string]server.VotesInfo)
 	voter := c.Wallet.Proxy.PrintAcc()
@@ -167,6 +205,9 @@ func (c *Config) checkPollingVotes(ctx context.Context, pollingType api.PollingT
 		counts := countVotes(records, voter, participantID)
 		if pollingType == api.VM_POLLING_TYPE && counts[api.VoteNotVoted] > 0 {
 			confirmNotVoted(records, counts, api.C.GetContractPoll, voter, participantID)
+		}
+		if counts[api.VoteMinority] > 0 {
+			correctMinority(records, counts, voter, participantID)
 		}
 		total := 0
 		for _, r := range api.VoteResults {

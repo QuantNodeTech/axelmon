@@ -107,3 +107,53 @@ func TestConfirmNotVoted(t *testing.T) {
 		t.Errorf("lookups: got %v, want polls 1 to 4", asked)
 	}
 }
+
+func TestCorrectMinority(t *testing.T) {
+	t0 := time.Now().Add(-time.Hour)
+	all := []string{"axelar1a", "axelar1b", "axelar1c"}
+	yes := api.Entry{Value: true}
+	no := api.Entry{}
+	records := []api.Record{
+		// Our RPC failed: empty vote against a yes majority, and the event was
+		// polled again and confirmed with our vote.
+		{ID: "10", EventKey: "0xaa-1", Created: t0, Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		{ID: "12", EventKey: "0xaa-1", Created: t0.Add(10 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": yes, "axelar1b": yes, "axelar1c": yes}},
+		// We voted yes, the others did not see the block yet; confirmed later.
+		{ID: "11", EventKey: "0xbb-0", Created: t0.Add(time.Minute), Failed: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": yes, "axelar1b": no, "axelar1c": no}},
+		{ID: "13", EventKey: "0xbb-0", Created: t0.Add(11 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": yes, "axelar1b": yes, "axelar1c": yes}},
+		// Minority with no repeat poll: stays minority.
+		{ID: "14", EventKey: "0xcc-0", Created: t0.Add(12 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		// The agreed poll is the earlier one: the later minority vote stays.
+		{ID: "15", EventKey: "0xdd-0", Created: t0.Add(13 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": yes, "axelar1b": yes, "axelar1c": yes}},
+		{ID: "16", EventKey: "0xdd-0", Created: t0.Add(14 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		// The repeat is a minority vote again: both stay.
+		{ID: "17", EventKey: "0xee-0", Created: t0.Add(15 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		{ID: "18", EventKey: "0xee-0", Created: t0.Add(16 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		// No event key: never matched, even with an agreed poll without a key.
+		{ID: "19", Created: t0.Add(17 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": no, "axelar1b": yes, "axelar1c": yes}},
+		{ID: "20", Created: t0.Add(18 * time.Minute), Success: true, Participants: all,
+			Entries: map[string]api.Entry{"axelar1a": yes, "axelar1b": yes, "axelar1c": yes}},
+	}
+
+	counts := countVotes(records, "axelar1a", "axelar1a")
+	if counts[api.VoteMinority] != 7 || counts[api.VoteAgreed] != 4 {
+		t.Fatalf("before: minority %d, agreed %d", counts[api.VoteMinority], counts[api.VoteAgreed])
+	}
+	correctMinority(records, counts, "axelar1a", "axelar1a")
+	want := map[api.VoteResult]int{api.VoteAgreed: 4, api.VoteMinority: 5, api.VoteCorrected: 2}
+	for _, r := range api.VoteResults {
+		if counts[r] != want[r] {
+			t.Errorf("%s: got %d, want %d", r, counts[r], want[r])
+		}
+	}
+}

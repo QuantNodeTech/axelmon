@@ -174,3 +174,22 @@ func TestParseSkipsRecordsWithoutTime(t *testing.T) {
 		t.Fatalf("unexpected records: %+v", records)
 	}
 }
+
+func TestEventKey(t *testing.T) {
+	for file, want := range map[string]string{
+		"testdata/evm_polls.json": "0x041f5a366fee59c93a75528201a704d041d3af7264702e35f9112b84584f32ff-14",
+		"testdata/vm_polls.json":  "0xd03c525be547a6521e85ad3fc8096d3399d79e17c21c5c3c00c5580e8b86dcd9-4",
+	} {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records, err := ParseRecords(body, VoteValue)
+		if err != nil || len(records) == 0 {
+			t.Fatalf("%s: %v, %d records", file, err, len(records))
+		}
+		if records[0].EventKey != want {
+			t.Errorf("%s: event key %q, want %q", file, records[0].EventKey, want)
+		}
+	}
+}

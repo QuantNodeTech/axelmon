@@ -265,6 +265,7 @@ For the monitored account, each finished poll of the check period gets one resul
 | `not_voted` | The account was a participant and sent no vote. |
 | `late` | The vote arrived after the poll completed. |
 | `undecided` | The account voted, but the poll has no clear majority to compare with. |
+| `corrected` | The vote was against the majority, and a later poll on the same event was decided with the account in the majority. |
 
 A side has the majority when the outcome flag of axelarscan says so and more than half of all
 participants voted for it. `minority`, `not_voted` and `late` are the results to alert on:
@@ -281,6 +282,16 @@ counts as `not_voted`, axelmon asks the voting verifier contract of the poll (`p
 to one option, and as `undecided` otherwise, because the contract does not say how one account
 voted. Each such poll is logged. When the contract cannot be read, the poll stays `not_voted`.
 Validator polls (`evm`) have no such contract and are not rechecked.
+
+A chain event is polled again when its first poll did not confirm it. A `minority` vote becomes
+`corrected` when a later poll of the check period on the same event (same message id, event id or
+transaction id) was decided with the account in the majority: the outcome is settled and needs no
+action. Each such poll is logged. `corrected` is not a result to page on, but many of them on one
+chain mean that the RPC node of that chain fails or lags; a threshold rule can watch it:
+
+```
+axelmon_poll_votes{result="corrected"} >= 5
+```
 
 `axelmon_signings` (service `vm_signing`) counts the multisig signing sessions of a verifier as
 `signed` or `not_signed`. `axelmon_last_check_timestamp_seconds` is the time of the last check that

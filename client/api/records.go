@@ -20,6 +20,10 @@ type Record struct {
 	// and the voting verifier contract that holds it. Empty for other records.
 	PollID          string
 	ContractAddress string
+	// EventKey names what the poll asks about: the message id, else the event
+	// id, else the transaction id. Two polls with the same key on one chain ask
+	// the same question again. Empty when the record names none of them.
+	EventKey string
 
 	Created      time.Time
 	Success      bool
@@ -35,6 +39,14 @@ type Entry struct {
 	Value bool
 	// Late is set by axelarscan when a vote arrived after the poll completed.
 	Late bool
+}
+
+// DisplayID is the poll id for log lines.
+func (r Record) DisplayID() string {
+	if r.PollID != "" {
+		return r.PollID
+	}
+	return r.ID
 }
 
 // Finished is false while the poll or the session is still open.
@@ -93,6 +105,12 @@ func ParseRecords(body []byte, valueKey ValueKey) ([]Record, error) {
 			r.PollID = rawString(id)
 		}
 		_ = json.Unmarshal(raw["contract_address"], &r.ContractAddress)
+		for _, field := range []string{"message_id", "event_id", "transaction_id"} {
+			if key := rawString(raw[field]); key != "" && key != "null" {
+				r.EventKey = strings.ToLower(key)
+				break
+			}
+		}
 		_ = json.Unmarshal(raw["success"], &r.Success)
 		_ = json.Unmarshal(raw["failed"], &r.Failed)
 		_ = json.Unmarshal(raw["expired"], &r.Expired)
@@ -145,9 +163,13 @@ const (
 	// VoteUndecided: the account voted, but the poll has no clear majority to
 	// compare with.
 	VoteUndecided VoteResult = "undecided"
+	// VoteCorrected: the account voted against the majority, and a later poll
+	// on the same event was decided with the account in the majority. Set by
+	// the check, not by ClassifyVote. It is not a result to alert on.
+	VoteCorrected VoteResult = "corrected"
 )
 
-var VoteResults = []VoteResult{VoteAgreed, VoteMinority, VoteNotVoted, VoteLate, VoteUndecided}
+var VoteResults = []VoteResult{VoteAgreed, VoteMinority, VoteNotVoted, VoteLate, VoteUndecided, VoteCorrected}
 
 // Majority returns the side that won the poll. decided is false when the poll
 // has no clear winner.
